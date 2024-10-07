@@ -1,0 +1,55 @@
+variables:
+  VERSION: $MAJOR.$MINOR.$PATCH
+  FILE: fusion-$VERSION.tar.gz
+
+stages:
+  - download
+  - deploy
+
+download artifact:
+  stage: download
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "pipeline"
+  script:
+    - >
+      curl "$CI_API_V4_URL/projects/62331610/jobs/artifacts/$VERSION/raw/$FILE?job=create%20release" 
+      --header "PRIVATE-TOKEN: $PAT" 
+      --location 
+      --output $FILE
+    - mkdir fusion
+    - tar -zxvf $FILE -C fusion --strip-components=1
+  artifacts:
+    paths:
+      - fusion
+
+publish image:
+  stage: deploy
+  variables:
+    DOCKER_TLS_CERTDIR: "/certs"
+  image: docker:27.1.1
+  services:
+    - docker:27.1.1-dind
+  before_script:
+    - docker login -u valvoid -p $DOCKER_PAT
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "pipeline"
+  script:
+    - >
+      docker build 
+      --tag valvoid/fusion:$VERSION 
+      --tag valvoid/fusion:$MAJOR.$MINOR 
+      --tag valvoid/fusion:$MAJOR .
+    - docker push valvoid/fusion:$VERSION
+    - docker push valvoid/fusion:$MAJOR.$MINOR
+    - docker push valvoid/fusion:$MAJOR
+    - |
+      if [[ $MAJOR == "1" && $MINOR == "0" ]]; then
+        docker build -t valvoid/fusion:latest .
+        docker push valvoid/fusion:latest
+      fi
+  needs:
+    - job: download artifact
+      artifacts: true
+  artifacts:
+    paths:
+      - fusion
