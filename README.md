@@ -1,6 +1,6 @@
 # Fusion Docker
 
-Docker image files for the [Fusion PHP package manager](https://gitlab.com/valvoid/fusion/php/code).
+Docker image files for the [Fusion PHP package manager](https://gitlab.com/valvoid/fusion/code).
 For published versions, see the official [Docker Hub repository](https://hub.docker.com/r/valvoid/fusion).
 
 ## Contribution
