@@ -12,8 +12,8 @@ RUN if [ -z "$LABEL_VERSION" ]; then \
 
 LABEL version=$LABEL_VERSION
 
-COPY fusion /usr/local/lib/fusion
-COPY docker-entrypoint.sh /usr/local/bin/
+COPY fusion/ /usr/local/lib/fusion
+COPY 1.0/docker-entrypoint.sh /usr/local/bin/
 
 RUN apk add --no-cache libzip-dev jq && \
   METADATA_VERSION=$(cat /usr/local/lib/fusion/fusion.json | jq -r '.version') && \

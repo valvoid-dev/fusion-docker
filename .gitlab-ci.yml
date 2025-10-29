@@ -1,28 +1,26 @@
-variables:
-  VERSION: $MAJOR.$MINOR.$PATCH
-  FILE: fusion-$VERSION.tar.gz
-
 stages:
   - download
   - deploy
 
-download artifact:
+download generic package:
   stage: download
-  rules:
-    - if: $CI_PIPELINE_SOURCE == "pipeline"
+  variables:
+    PACKAGE_FILE: standalone-build.tar.gz
+    GIT_STRATEGY: empty
+    rules:
+      - if: $CI_PIPELINE_SOURCE == "pipeline"
   script:
-    - >
-      curl "$CI_API_V4_URL/projects/62331610/jobs/artifacts/$VERSION/raw/$FILE?job=create%20release" 
-      --header "PRIVATE-TOKEN: $PAT" 
-      --location 
-      --output $FILE
+    - |
+      curl -fv --location --header "JOB-TOKEN: ${CI_JOB_TOKEN}" \
+      --output $PACKAGE_FILE \
+      $CI_API_V4_URL/projects/valvoid%2Ffusion%2Fcode/packages/generic/fusion/$SEMVER/$PACKAGE_FILE
     - mkdir fusion
-    - tar -zxvf $FILE -C fusion --strip-components=1
+    - tar -zxvf $PACKAGE_FILE -C fusion
   artifacts:
     paths:
       - fusion
 
-publish image:
+upload docker image:
   stage: deploy
   variables:
     DOCKER_TLS_CERTDIR: "/certs"
@@ -30,26 +28,90 @@ publish image:
   services:
     - docker:27.1.1-dind
   before_script:
+    - apk --no-cache add jq curl
     - docker login -u valvoid -p $DOCKER_PAT
   rules:
     - if: $CI_PIPELINE_SOURCE == "pipeline"
-  script:
-    - >
-      docker build 
-      --tag valvoid/fusion:$VERSION 
-      --tag valvoid/fusion:$MAJOR.$MINOR 
-      --tag valvoid/fusion:$MAJOR .
-    - docker push valvoid/fusion:$VERSION
-    - docker push valvoid/fusion:$MAJOR.$MINOR
-    - docker push valvoid/fusion:$MAJOR
-    - |
-      if [[ $MAJOR == "1" && $MINOR == "0" ]]; then
-        docker build -t valvoid/fusion:latest .
-        docker push valvoid/fusion:latest
-      fi
   needs:
-    - job: download artifact
+    - job: download generic package
       artifacts: true
-  artifacts:
-    paths:
-      - fusion
+  script:
+    - |
+      echo "Extract semver parts $SEMVER:"
+      
+      major=$(echo $SEMVER | cut -d. -f 1)
+      minor=$(echo $SEMVER | cut -d. -f 2)
+      patch=$(echo $SEMVER | cut -d. -f 3)
+      
+      echo "Major $major, minor $minor, patch $patch"
+      echo "Select Dockerfile dir:"
+      
+      for filename in $(ls -1 | sort -rV); do
+        [ ! -d "$filename" ] && continue
+      
+        case "$filename" in
+          [0-9]*.[0-9]*) ;;  # allowed: like 1.0, 2.3, 10.4 etc.
+          *) echo "Skipped non-version dir: $filename"; continue ;;
+        esac
+      
+        dir_major=$(echo "$filename" | cut -d. -f1)
+        dir_minor=$(echo "$filename" | cut -d. -f2)
+
+        if [ "$dir_major" -lt "$major" ] || [ "$dir_major" -eq "$major" -a "$dir_minor" -le "$minor" ]; then
+          docker_build_dir="$filename"
+          echo "Foud docker build dir: $filename"
+          break
+        else
+          echo "$filename"
+        fi
+      done
+
+      if [ -z "$docker_build_dir" ]; then
+        echo "No docker build dir found"
+        exit 1
+      fi
+
+      token=$(curl -s "https://auth.docker.io/token?service=registry.docker.io&scope=repository:valvoid/fusion:pull" | jq -r .token)
+      
+      get_registry_version() {
+        digest=$(curl -sH "Authorization: Bearer $token" \
+          -H "Accept: application/vnd.docker.distribution.manifest.v2+json" \
+          "https://registry-1.docker.io/v2/valvoid/fusion/manifests/$1" \
+          | jq -r '.config.digest')
+      
+        if [ -n "$digest" ] && [ "$digest" != "null" ]; then
+          curl --location -sH "Authorization: Bearer $token" \
+            "https://registry-1.docker.io/v2/valvoid/fusion/blobs/$digest" \
+            | jq -r '.config.Labels.version'
+        else
+          echo ""
+        fi
+      }
+
+      docker build --build-arg LABEL_VERSION=$SEMVER \
+        --tag valvoid/fusion:$SEMVER \
+        -f "$docker_build_dir/Dockerfile" .
+
+      existing_minor=$(get_registry_version "$major.$minor")
+      existing_major=$(get_registry_version "$major")
+      existing_latest=$(get_registry_version "latest")
+
+      echo "Existing minor: $existing_minor"
+      echo "Existing major: $existing_major"
+      echo "Existing latest: $existing_latest"
+
+      if [ -z "$existing_minor" ] || [ "$(printf '%s\n%s\n' "$existing_minor" "$SEMVER" | sort -V | tail -n1)" = "$SEMVER" ]; then
+        docker tag valvoid/fusion:$SEMVER valvoid/fusion:$major.$minor
+      fi
+
+      if [ -z "$existing_major" ] || [ "$(printf '%s\n%s\n' "$existing_major" "$SEMVER" | sort -V | tail -n1)" = "$SEMVER" ]; then
+        docker tag valvoid/fusion:$SEMVER valvoid/fusion:$major
+      fi
+
+      if [ -z "$existing_latest" ] || [ "$(printf '%s\n%s\n' "$existing_latest" "$SEMVER" | sort -V | tail -n1)" = "$SEMVER" ]; then
+       docker tag valvoid/fusion:$SEMVER valvoid/fusion:latest
+      fi
+
+      echo "tags:"
+      docker images valvoid/fusion --format '{{.Tag}}'
+      docker push --all-tags valvoid/fusion
