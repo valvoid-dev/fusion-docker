@@ -7,8 +7,8 @@ download generic package:
   variables:
     PACKAGE_FILE: standalone-build.tar.gz
     GIT_STRATEGY: empty
-    rules:
-      - if: $CI_PIPELINE_SOURCE == "pipeline"
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "pipeline"
   script:
     - |
       curl -fv --location --header "JOB-TOKEN: ${CI_JOB_TOKEN}" \
