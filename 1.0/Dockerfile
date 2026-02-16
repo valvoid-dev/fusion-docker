@@ -1,4 +1,4 @@
-FROM php:8.1-alpine
+FROM php:8.5-alpine
 
 ENV PATH="/usr/local/lib/fusion:$PATH"
 
