@@ -9,6 +9,7 @@ download generic package:
     GIT_STRATEGY: empty
   rules:
     - if: $CI_PIPELINE_SOURCE == "pipeline"
+    - if: $CI_PIPELINE_SOURCE == "web"
   script:
     - |
       curl -fv --location --header "JOB-TOKEN: ${CI_JOB_TOKEN}" \
@@ -32,6 +33,7 @@ upload docker image:
     - docker login -u valvoid -p $DOCKER_PAT
   rules:
     - if: $CI_PIPELINE_SOURCE == "pipeline"
+    - if: $CI_PIPELINE_SOURCE == "web"
   needs:
     - job: download generic package
       artifacts: true
