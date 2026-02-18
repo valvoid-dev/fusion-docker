@@ -1,4 +1,6 @@
-FROM php:8-alpine
+FROM php:8.5-alpine
+
+ENV PATH="/usr/local/lib/fusion:$PATH"
 
 ARG LABEL_VERSION
 
@@ -11,7 +13,7 @@ RUN if [ -z "$LABEL_VERSION" ]; then \
 LABEL version=$LABEL_VERSION
 
 COPY fusion/ /usr/local/lib/fusion
-COPY 1.0/docker-entrypoint.sh /
+COPY 1.0/docker-entrypoint.sh /usr/local/bin/
 
 RUN apk add --no-cache libzip-dev jq && \
   METADATA_VERSION=$(cat /usr/local/lib/fusion/fusion.json | jq -r '.version') && \
@@ -21,13 +23,12 @@ RUN apk add --no-cache libzip-dev jq && \
     exit 1; \
   fi && \
   apk del jq && \
-  chmod +x /docker-entrypoint.sh && \
+  echo "export PATH=$PATH" >> /etc/profile && \
+  chmod +x /usr/local/bin/docker-entrypoint.sh && \
   chmod -R 777 /usr/local/lib/fusion && \
-  chmod +x /usr/local/lib/fusion/fusion && \
-  ln -s /usr/local/lib/fusion/fusion /usr/local/bin/fusion && \
   docker-php-ext-configure zip && \
   docker-php-ext-install zip
 
-ENTRYPOINT ["/docker-entrypoint.sh"]
+ENTRYPOINT ["docker-entrypoint.sh"]
 
 CMD ["fusion"]
