@@ -1,23 +1,27 @@
-# Fusion Docker
+# Dockerfiles for Fusion
 
-Docker image files for the [Fusion PHP package manager](https://gitlab.com/valvoid/fusion/code).
-For published versions, see the official [Docker Hub repository](https://hub.docker.com/r/valvoid/fusion).
+Dockerfiles to build the [Fusion](https://gitlab.com/valvoid/fusion/code)
+PHP package manager and push images to the official Docker Hub.
+
+## Docker Hub
+
+For published images, see the official Docker Hub [repository](https://hub.docker.com/r/valvoid/fusion).
 
 ## Contribution
 
-Each merge request serves as confirmation to transfer ownership to the project
+Each merge request serves as confirmation that ownership is transferred to the project
 and must meet the following criteria:
 
 - Own intellectual property.
-- Neutral content. Free from political bias, for example.
-- Pure PHP without exotic extensions.
+- Neutral content, for example free from political bias.
+- Common practice.
 
-See the contributing file if these criteria apply to you.
+See the contributing file if these criteria apply.
 
 ## License
 
-Fusion. A package manager for PHP-based projects.  
-Copyright Valvoid
+Fusion - PHP Package Manager  
+Copyright © Valvoid
 
 This program is free software: you can redistribute it and/or modify it under the
 terms of the GNU General Public License as published by the Free Software Foundation,
