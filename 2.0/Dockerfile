@@ -1,4 +1,4 @@
-FROM php:8.5-alpine
+FROM php:8-alpine
 
 ARG LABEL_VERSION
 
