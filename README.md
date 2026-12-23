@@ -1,6 +1,6 @@
 # Dockerfiles for Fusion
 
-Dockerfiles to build the [Fusion](https://gitlab.com/valvoid/fusion/code)
+Dockerfiles to build the [Fusion](https://github.com/valvoid-dev/fusion)
 PHP package manager and push images to the official Docker Hub.
 
 ## Docker Hub
