@@ -1,0 +1,135 @@
+name: release
+
+on:
+  workflow_call:
+    inputs:
+      major:
+        required: true
+        type: number
+      minor:
+        required: true
+        type: number
+      patch:
+        required: true
+        type: number
+
+  workflow_dispatch:
+    inputs:
+      major:
+        description: 'Major version'
+        required: true
+        type: number
+      minor:
+        description: 'Minor version'
+        required: true
+        type: number
+      patch:
+        description: 'Patch version'
+        required: true
+        type: number
+
+env:
+  VERSION: ${{ inputs.major }}.${{ inputs.minor }}.${{ inputs.patch }}
+  PACKAGE_FILE: init-package.tar.gz
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: install dependencies
+        run: sudo apt-get update && sudo apt-get install -y jq
+      - uses: actions/checkout@v7
+      - name: download init package
+        run: |
+          gh release download "$VERSION" \
+            --repo valvoid-dev/fusion \
+            --pattern "$PACKAGE_FILE"
+
+          mkdir fusion
+          tar -zxvf "$PACKAGE_FILE" -C fusion
+
+      - name: build and push Docker image
+        env:
+          DOCKER_PAT: ${{ secrets.DOCKER_PAT }}
+        run: |
+          major=${{ inputs.major }}
+          minor=${{ inputs.minor }}
+
+          echo "Select Dockerfile directory:"
+
+          for filename in $(ls -1 | sort -rV); do
+            [ ! -d "$filename" ] && continue
+
+            case "$filename" in
+              [0-9]*.[0-9]*) ;;
+              *) echo "Skipped non-version dir: $filename"; continue ;;
+            esac
+
+            dir_major=$(echo "$filename" | cut -d. -f1)
+            dir_minor=$(echo "$filename" | cut -d. -f2)
+
+            if [ "$dir_major" -lt "$major" ] || \
+              [ "$dir_major" -eq "$major" -a "$dir_minor" -le "$minor" ]; then
+              docker_build_dir="$filename"
+              echo "Found Docker build dir: $filename"
+              break
+            fi
+          done
+
+          if [ -z "$docker_build_dir" ]; then
+            echo "No Docker build dir found"
+            exit 1
+          fi
+
+          token=$(curl -s "https://auth.docker.io/token?service=registry.docker.io&scope=repository:valvoid/fusion:pull" | jq -r .token)
+
+          get_registry_version() {
+            digest=$(curl -sH "Authorization: Bearer $token" \
+              -H "Accept: application/vnd.docker.distribution.manifest.v2+json" \
+              "https://registry-1.docker.io/v2/valvoid/fusion/manifests/$1" \
+              | jq -r '.config.digest')
+
+            if [ -n "$digest" ] && [ "$digest" != "null" ]; then
+              curl --location -sH "Authorization: Bearer $token" \
+                "https://registry-1.docker.io/v2/valvoid/fusion/blobs/$digest" \
+                | jq -r '.config.Labels.version'
+            else
+              echo ""
+            fi
+          }
+
+          docker build --build-arg LABEL_VERSION="$VERSION" \
+            --tag "valvoid/fusion:$VERSION" \
+            -f "$docker_build_dir/Dockerfile" .
+
+          existing_minor=$(get_registry_version "$major.$minor")
+          existing_major=$(get_registry_version "$major")
+          existing_latest=$(get_registry_version "latest")
+
+          echo "Existing minor: $existing_minor"
+          echo "Existing major: $existing_major"
+          echo "Existing latest: $existing_latest"
+
+          is_same() {
+            [ "$(printf '%s\n%s\n' "$1" "$2" | sort -V | tail -n1)" = "$2" ]
+          }
+          
+          if [ -z "$existing_minor" ] || is_same "$existing_minor" "$VERSION"; then
+            docker tag "valvoid/fusion:$VERSION" "valvoid/fusion:$major.$minor"
+          fi
+
+          if [ -z "$existing_major" ] || is_same "$existing_major" "$VERSION"; then
+            docker tag "valvoid/fusion:$VERSION" "valvoid/fusion:$major"
+          fi
+
+          if [ -z "$existing_latest" ] || is_same "$existing_latest" "$VERSION"; then
+            docker tag "valvoid/fusion:$VERSION" "valvoid/fusion:latest"
+          fi
+
+          echo "Tags:"
+          docker images valvoid/fusion --format '{{.Tag}}'
+
+          echo "$DOCKER_PAT" | docker login -u valvoid --password-stdin
+          docker push --all-tags valvoid/fusion
